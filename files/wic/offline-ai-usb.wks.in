@@ -1,0 +1,11 @@
+# short-description: UEFI-bootable USB image for offline-ai (x86-64)
+# long-description: GPT disk with an EFI system partition and an ext4 rootfs.
+# Derived from meta-yocto-bsp genericx86.wks.in, with two safety changes:
+#  - no swap partition: the upstream file writes its swap entry by device name
+#    (sda3), which on a SATA-disk host could point at the internal disk
+#  - every partition uses --use-uuid, so root= and fstab refer to PARTUUIDs on
+#    the USB stick itself, never to /dev/sdX names
+part /boot --source bootimg_efi --sourceparams="loader=${EFI_PROVIDER}" --ondisk sda --label msdos --active --align 1024 --use-uuid
+part / --source rootfs --ondisk sda --fstype=ext4 --label platform --align 1024 --use-uuid
+
+bootloader --ptable gpt --timeout=5 --append="rootfstype=ext4 rootwait console=ttyS0,115200 console=tty0"
