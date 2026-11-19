@@ -6,7 +6,7 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 **CP1 — Minimal bootable x86-64 image: in progress**
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
-- genericx86-64 USB image: not built yet
+- genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
 - `cp-1` tag: only after the USB boot is confirmed on the laptop
 
 ## Workspace
@@ -90,8 +90,31 @@ don't push 15 GiB into swap. Revisit once we have measurements.
   genericx86-64 (upstream qemux86-64 default is x86-64-v3 / AVX2) and both share packages.
 - DEV ONLY: `ssh-server-openssh allow-empty-password empty-root-password allow-root-login` (removed in CP7).
 - genericx86-64: `WKS_FILE = "offline-ai-usb.wks.in"`, `EFI_PROVIDER = "grub-efi"`. The full
-  `linux-firmware` is replaced by i915, amdgpu, iwlwifi, ibt and rtl-nic.
+  `linux-firmware` is replaced by **i915 + rtl-nic only**: the linux-yocto kernel has no IWLWIFI or
+  DRM_AMDGPU, so their firmware is dead weight (172 MB down to 75 MB `.wic.zst`).
+- genericx86-64: `CORE_IMAGE_EXTRA_INSTALL:append = " ${MACHINE_EXTRA_RRECOMMENDS}"`.
+  core-image-minimal only installs packagegroup-core-boot, which ignores MACHINE_EXTRA_RRECOMMENDS,
+  so without this there are no kernel modules (i915, snd-hda-intel, r8169) and no firmware.
+  Replaced by a proper image recipe in CP7.
 - Checked: `udev-extraconf` (automounter) is not in the image dependency list.
+
+### CP1 USB image under UEFI in QEMU (2026-11-20)
+
+`runqemu genericx86-64 tmp/deploy/images/genericx86-64/core-image-minimal-genericx86-64.rootfs.wic.zst ovmf kvm nographic slirp snapshot`
+(after `MACHINE=genericx86-64 bitbake ovmf`)
+- Partition table: GPT. p1 = EFI System Partition (`C12A7328…`, label `esp`), p2 = ext4 rootfs, no swap.
+  Upstream's p1 was "Microsoft basic data", so we fixed it with `--part-type`.
+- GRUB `root=PARTUUID=<rootfs PARTUUID>`. fstab mounts `/boot` by FAT UUID only.
+- OVMF (EDK II, EFI 2.7), then GRUB-EFI, kernel, systemd `running`, no failed units ✅. Console login and SSH ✅.
+- `/usr/lib/firmware` has i915 (10 `adlp_*` blobs for the laptop's Alder Lake-P iGPU) and rtl_nic. 453 kernel modules plus modules.dep.
+- Image: `core-image-minimal-genericx86-64.rootfs-20261119222449.wic.zst`, 75 MB, sha256 `b490ee50cc17960f9e7831b2cd3091c9c9b892cc859d37891accaddfb9104aec`.
+
+### Kernel config findings (linux-yocto 6.18.24, genericx86-64 standard)
+
+- Built in: E1000E (laptop Ethernet, no firmware needed), NVMe, xHCI, usb-storage, VFAT, EFI_STUB, BT.
+- Modules: DRM_I915, SND_HDA_INTEL, R8169, CFG80211.
+- **Not set**: IWLWIFI, DRM_AMDGPU, DRM_NOUVEAU, DRM_XE, **SND_USB_AUDIO** (so the USB mic fallback needs a
+  kernel fragment in CP2), USB_UAS, SOF.
 
 ### CP1 QEMU test (2026-11-20, `runqemu qemux86-64 kvm nographic slirp snapshot`)
 
@@ -112,6 +135,11 @@ Nothing yet (QEMU only).
 3. ~~DL_DIR/SSTATE_DIR~~: new dirs in `yocto_project/` (user's choice).
 4. ~~Parent repo `build/conf` changes~~: the user decided to drop the RPi5 config and the build/conf is now the x86 one (the template in meta-rag is the source of truth).
 5. The parent repo sees `meta-rag/` as an untracked nested repo. Decide between `.gitignore` and a submodule.
+7. CP2: add a kernel config fragment (`.bbappend` on linux-yocto in meta-rag) for SND_USB_AUDIO, and
+   check the laptop's HDA codec. CP4: GPU drivers (i915 is present; Vulkan via Mesa; NVIDIA decision).
+8. The kernel has NVMe built in, so internal disks are visible as block devices (nothing mounts them:
+   no automounter, fstab uses USB UUIDs only). Revisit in CP7 hardening.
+9. Dev image: root has no password and SSH is enabled. Use it on a trusted network only.
 6. NVIDIA GPU strategy: decide in CP4.
 
 ## Benchmarks

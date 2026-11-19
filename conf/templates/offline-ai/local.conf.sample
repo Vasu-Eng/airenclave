@@ -292,14 +292,19 @@ EXTRA_IMAGE_FEATURES ?= "ssh-server-openssh allow-empty-password empty-root-pass
 # EFI USB image with our safe wks (PARTUUIDs everywhere, no swap)
 WKS_FILE:genericx86-64 = "offline-ai-usb.wks.in"
 EFI_PROVIDER:genericx86-64 = "grub-efi"
-# The machine pulls in *all* of linux-firmware (~1 GB). Replace that with a curated
-# set for common laptops: Intel/AMD GPUs, Intel Wi-Fi/BT, Realtek Ethernet.
-# (Wi-Fi/BT firmware is dropped again in the CP7 production image.)
+# The machine pulls in *all* of linux-firmware (~1 GB). Replace that with only the
+# firmware the linux-yocto genericx86-64 kernel can actually use: i915 (Intel GPU,
+# module) and rtl-nic (Realtek Ethernet, r8169 module). Intel Ethernet (e1000e) is
+# built in and needs no firmware. IWLWIFI and DRM_AMDGPU are not enabled in this
+# kernel, so their firmware would be dead weight. GPU/audio driver additions come
+# with kernel config fragments in CP2 (audio) and CP4 (GPU).
 MACHINE_EXTRA_RRECOMMENDS:remove:genericx86-64 = "linux-firmware"
 MACHINE_EXTRA_RRECOMMENDS:append:genericx86-64 = " \
     linux-firmware-i915 \
-    linux-firmware-amdgpu \
-    linux-firmware-iwlwifi \
-    linux-firmware-ibt \
     linux-firmware-rtl-nic \
 "
+# core-image-minimal only installs packagegroup-core-boot, which ignores
+# MACHINE_EXTRA_RRECOMMENDS (only packagegroup-base uses it). Without this the
+# USB image has no kernel modules (e.g. e1000e Ethernet) and no firmware.
+# Replaced by a proper image recipe in CP7.
+CORE_IMAGE_EXTRA_INSTALL:append:genericx86-64 = " ${MACHINE_EXTRA_RRECOMMENDS}"
