@@ -4,7 +4,10 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP0 — Inspect workspace and host: done (waiting for approval to start CP1)**
+**CP1 — Minimal bootable x86-64 image: in progress**
+- qemux86-64: built and tested in QEMU ✅ (2026-11-20)
+- genericx86-64 USB image: not built yet
+- `cp-1` tag: only after the USB boot is confirmed on the laptop
 
 ## Workspace
 
@@ -68,18 +71,46 @@ don't push 15 GiB into swap. Revisit once we have measurements.
 
 ## Done
 
-- [x] CP0: workspace, layers and host inspected; meta-rag repo initialised.
+- [x] CP0: workspace, layers and host inspected; meta-rag repo initialised (tag `cp-0`).
+- [x] CP1: build config, a minimal `conf/layer.conf`, and a safe USB wks
+  (`files/wic/offline-ai-usb.wks.in`: no swap, `--use-uuid` on all partitions).
+  wrynose requires wks files under `files/wic/` (sanity check error otherwise).
+- [x] CP1: build config kept as a TEMPLATECONF template in `conf/templates/offline-ai/`.
+  Recreate a build dir with:
+  `TEMPLATECONF=$PWD/meta-rag/conf/templates/offline-ai source source/oecore/oe-init-build-env build`
+- [x] CP1: `core-image-minimal` for qemux86-64 built: 5628 tasks, 0 errors, 4 warnings
+  (3 upstream fetch failures resolved from mirrors, plus the expected "no bb files in meta-rag").
+
+### CP1 build configuration (summary)
+
+- DISTRO `poky` 6.0.2, `INIT_MANAGER = "systemd"`, `INHERIT += "rm_work"`.
+- `BB_NUMBER_THREADS = "10"`, `PARALLEL_MAKE = "-j 10"`.
+- `DL_DIR` = `yocto_project/downloads`, `SSTATE_DIR` = `yocto_project/sstate-cache` (new and shared; not the backup).
+- `DEFAULTTUNE:qemux86-64 = "core2-64"`, so QEMU uses the same generic baseline as
+  genericx86-64 (upstream qemux86-64 default is x86-64-v3 / AVX2) and both share packages.
+- DEV ONLY: `ssh-server-openssh allow-empty-password empty-root-password allow-root-login` (removed in CP7).
+- genericx86-64: `WKS_FILE = "offline-ai-usb.wks.in"`, `EFI_PROVIDER = "grub-efi"`. The full
+  `linux-firmware` is replaced by i915, amdgpu, iwlwifi, ibt and rtl-nic.
+- Checked: `udev-extraconf` (automounter) is not in the image dependency list.
+
+### CP1 QEMU test (2026-11-20, `runqemu qemux86-64 kvm nographic slirp snapshot`)
+
+- `.zst` rootfs images need the `snapshot` option for runqemu.
+- Kernel 6.18.24-yocto-standard. Reached `multi-user.target`, `systemctl is-system-running` = running, no failed units.
+- Serial console login as root ✅
+- SSH: `ssh -p 2222 root@localhost` ✅, `sshd.socket` active.
+- Rootfs 126 MB (98 MB used). The guest has about 217 MB RAM by default.
 
 ## Tested on hardware
 
-Nothing yet.
+Nothing yet (QEMU only).
 
 ## Open issues
 
 1. Confirm the pinned oe-core / meta-yocto / bitbake commits are on the `wrynose` branches (fetch and `git branch --contains`).
-2. Disk space is below 100 GB. Decide whether to reuse or clean the backup at `~/Projects/backup/yocto_build_backup` (its `tmp/` is 43 GB).
-3. Choose the shared `DL_DIR` / `SSTATE_DIR` location (in CP1). Reusing the backed-up `downloads/` saves fetching.
-4. The parent repo `yocto_project` has uncommitted `build/conf` changes (RPi5 layers removed). These are the user's and must be resolved before CP1 edits `build/conf`.
+2. ~~Disk space~~: the user deleted the backup `tmp/` (43 GB). /home had 97 GB free; 63 GB free after the QEMU build (build/tmp 21 GB, downloads 8 GB, sstate 5 GB).
+3. ~~DL_DIR/SSTATE_DIR~~: new dirs in `yocto_project/` (user's choice).
+4. ~~Parent repo `build/conf` changes~~: the user decided to drop the RPi5 config and the build/conf is now the x86 one (the template in meta-rag is the source of truth).
 5. The parent repo sees `meta-rag/` as an untracked nested repo. Decide between `.gitignore` and a submodule.
 6. NVIDIA GPU strategy: decide in CP4.
 

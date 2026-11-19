@@ -1,0 +1,5 @@
+Common targets:
+    core-image-minimal
+
+  QEMU test:   runqemu qemux86-64 kvm nographic slirp snapshot
+  USB image:   MACHINE=genericx86-64 bitbake core-image-minimal
