@@ -4,10 +4,25 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP1 — Minimal bootable x86-64 image: in progress**
+**CP1 — Minimal bootable x86-64 image: DONE (tag `cp-1`, 2026-11-22). Waiting for approval to start CP2.**
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
 - genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
-- `cp-1` tag: only after the USB boot is confirmed on the laptop
+- USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
+  pass criteria by the user (see "Product decisions" below).
+
+## Product decisions (from the user)
+
+- **2026-11-22: no networking in the product.** No SSH, no Wi-Fi, no Ethernet services. SSH is not a pass
+  criterion. The dev-only SSH setting stays in the CP1 config (as tested) and is removed when the
+  production/dev images are split (CP7) or earlier if convenient.
+- **2026-11-22: keep Bluetooth, for headphones/headsets** (audio in/out for the voice loop). This changes
+  the original CP7 plan ("Bluetooth left out"). Implications:
+  - Kernel: BT is built in (`CONFIG_BT=y`); check the BT HCI USB/Intel drivers. The firmware
+    `linux-firmware-ibt` must be added back (removed in CP1 as unused). The TUF has Intel CNVi (AX-series).
+  - Userspace: BlueZ plus an audio bridge (bluez-alsa or PipeWire). Choose in CP2/CP6 (trade-off, ask the user).
+  - A BT headset mic uses the HFP profile (narrowband, 8 kHz CVSD or 16 kHz mSBC). Whisper wants 16 kHz, so
+    mSBC is OK but quality is lower than the built-in or USB mic. Offline pairing needs a local UI or CLI
+    (`bluetoothctl`).
 
 ## Workspace
 
