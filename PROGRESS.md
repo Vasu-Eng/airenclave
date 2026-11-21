@@ -137,7 +137,9 @@ don't push 15 GiB into swap. Revisit once we have measurements.
 - ⚠️ `regulatory.db` missing (Wi-Fi only, harmless).
 - ❌ **Rootfs I/O errors after some time**: `EXT4-fs warning (device sda2): dx_probe:791 ... error -5 reading
   directory block`, and `ls: Input/output error`. The block device returned EIO, so the USB stick most likely
-  dropped off the bus or reset. The cause is not yet known. Blocks CP1.
+  dropped off the bus or reset.
+  **Resolved (2026-11-22):** after moving the stick to a different USB port on the TUF, it runs without
+  errors (user confirmed). The original port or its contact was the cause, not the image.
 - ⏳ SSH over Ethernet not tested yet.
 
 ### CP1 USB boot on a second laptop: ASUS, Intel Meteor Lake (photo Pictures/4.jpeg, 2026-11-22)
