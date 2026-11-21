@@ -140,6 +140,18 @@ don't push 15 GiB into swap. Revisit once we have measurements.
   dropped off the bus or reset. The cause is not yet known. Blocks CP1.
 - ⏳ SSH over Ethernet not tested yet.
 
+### CP1 USB boot on a second laptop: ASUS, Intel Meteor Lake (photo Pictures/4.jpeg, 2026-11-22)
+
+- ✅ Same stick boots via UEFI and root login works. User reports **no I/O errors / stick does not drop**
+  on this machine. So the EIO on the TUF F15 looks host/port specific, not an image defect.
+- ✅ i915: Meteor Lake (7dd1) detected; mtl DMC v2.23, GuC 70.53.0, HuC 8.5.4, GSC 102.1.15 loaded;
+  `i915drmfb` is the primary framebuffer (KMS display works).
+- ✅ HDA analog codec: Realtek ALC256 autoconfigured by `snd_hda_codec_alc269` (speaker, headphone,
+  headset mic). Good sign for CP2.
+- ⚠️ `GSC proxy ... missing mei component`: the kernel lacks the Intel MEI GSC proxy. This affects only HuC/media on MTL. Optional fragment later.
+- ⚠️ Many `ACPI BIOS Error ... AE_ALREADY_EXISTS / AE_NOT_FOUND`: these are vendor firmware table bugs and harmless.
+- ⚠️ `[CRTC:88:pipe A] DSB 0 poll error`: minor i915 message, display works.
+
 ## Open issues
 
 1. Confirm the pinned oe-core / meta-yocto / bitbake commits are on the `wrynose` branches (fetch and `git branch --contains`).
