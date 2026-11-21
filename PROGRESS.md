@@ -126,7 +126,19 @@ don't push 15 GiB into swap. Revisit once we have measurements.
 
 ## Tested on hardware
 
-Nothing yet (QEMU only).
+### CP1 USB boot on ASUS TUF F15 FX507ZE (user test, photos in yocto_project/Pictures/, 2026-11-21)
+
+- Stick: SanDisk Ultra 128 GB, flashed with bmaptool; partitions/PARTUUIDs verified to match the image.
+- ✅ UEFI boot from USB, root console login on the laptop screen.
+- ✅ i915: Alder Lake-P (46a6) detected; DMC adlp_dmc v2.20, GuC adlp_guc_70 70.49.4, HuC tgl_huc 7.9.3 loaded and authenticated.
+- ✅ HDA: Intel PCH (card1) and NVIDIA HDMI (card0) controllers probed.
+- ⚠️ i915: `[ENCODER:261:DDI A/PHY A] failed to retrieve link info, disabling eDP` and `Cannot find any crtc or sizes`.
+  The console still shows (EFI framebuffer). Investigate in CP4 (MUX/Optimus panel wiring?).
+- ⚠️ `regulatory.db` missing (Wi-Fi only, harmless).
+- ❌ **Rootfs I/O errors after some time**: `EXT4-fs warning (device sda2): dx_probe:791 ... error -5 reading
+  directory block`, and `ls: Input/output error`. The block device returned EIO, so the USB stick most likely
+  dropped off the bus or reset. The cause is not yet known. Blocks CP1.
+- ⏳ SSH over Ethernet not tested yet.
 
 ## Open issues
 
