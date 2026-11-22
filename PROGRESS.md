@@ -4,8 +4,8 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP1.6 — Boot to RAM, remove USB: DONE (tag `cp-1.6`, 2026-11-23).** Next: CP2 (meta-rag layer foundation),
-waiting for the user's go-ahead.
+**CP2 — Layer foundation: DONE (tag `cp-2`, 2026-11-23).** `yocto-check-layer`: meta-rag PASS, meta-airenclave PASS.
+Next: CP3 (llama.cpp runtime + licence-checked model), waiting for the user's go-ahead.
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
 - genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
 - USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
@@ -48,7 +48,7 @@ waiting for the user's go-ahead.
 | CP1 | Minimal bootable x86-64 image (QEMU + USB) | ✅ `cp-1` |
 | CP1.5 ✅ `cp-1.5` | Own distro (user writes it, guided): air-gap policy (no NTP/DNS/network services), DISTRO_FEATURES, licence policy; **kernel fragments: no BT/Wi-Fi/LAN/USB-net, no internal-disk drivers (NVMe/SATA/eMMC)**; enable UAS for fast USB storage | next |
 | CP1.6 ✅ `cp-1.6` | Boot to RAM: initramfs copies the squashfs OS into RAM, USB removable after boot | done |
-| CP2 | meta-rag layer foundation, `yocto-check-layer` clean (was CP3) | |
+| CP2 ✅ `cp-2` | meta-rag layer foundation, `yocto-check-layer` clean (was CP3) | |
 | CP3 | llama.cpp runtime + model package; tok/s and RAM (was CP4) | |
 | CP4 | RAG pipeline (text, CLI) + **storage chooser: pick an external USB drive** for documents/index (was CP5) | |
 | CP5 | Benchmark-driven tuning (USP): boot-time hardware probe + auto model/backend; RAG benchmark suite + report | |
@@ -271,6 +271,27 @@ Verification (QEMU/OVMF, `scripts/airgap-policy-test.sh`, image booted as a USB 
 running, programs still work. OS image 42 MiB (squashfs-zst); kernel+initramfs 15 MiB.
 USB image: `airenclave-image-genericx86-64.rootfs-20261122180255.wic.zst`, 57M, sha256 `d8581510da53b815faa10a8656058527956385bfc4e05e1ef23b1d84da17a212`.
 Known, harmless: at power-off systemd cannot detach `/dev/loop0` (it backs the running root in RAM).
+
+### CP2 — Layer foundation (2026-11-23)
+
+Files: `LICENSE` (MIT; body copied verbatim from oe-core `meta/files/common-licenses/MIT`, copyright Vasu-Eng),
+`SECURITY.md` (private reporting, supported branch, **known limits**: passwordless dev root, hash is not tamper
+protection, no Secure Boot/dm-verity/LUKS yet, no certification claimed), `README.md` (repo overview),
+`meta-rag/README.md`, `meta-airenclave/README.md` (purpose, contents, dependencies, branch, usage, limits,
+maintainer, how to send patches, licence).
+Maintainer contact (user's choice, "for now"): `Vasu-Eng <kesharwanivasudev@gmail.com>`. **This is public once published.**
+
+`yocto-check-layer` (run in a clean build dir `yocto_project/build-check`, oe-core defaults, nodistro, qemux86-64):
+`source source/oecore/oe-init-build-env build-check && yocto-check-layer ../airenclave/meta-rag ../airenclave/meta-airenclave`
+- Run 1: meta-rag 8/9 (README email), meta-airenclave 9/11 (README email + **test_signatures**).
+- **Signature bug:** the linux-yocto bbappend set `FILESEXTRAPATHS:prepend := "${THISDIR}:"` unconditionally.
+  kernel-yocto checksums every kernel fragment in FILESEXTRAPATHS dirs, so `linux-yocto:do_kernel_metadata` (and 129
+  dependent tasks) changed for every distro. Fix: `FILESEXTRAPATHS:prepend:airenclave := "${THISDIR}/files:"` and
+  move the kmeta dir to `recipes-kernel/linux/files/airenclave-kmeta/` (the bbappend itself is no longer in the scanned dir).
+- Final run: **meta-rag PASS (9/9), meta-airenclave PASS (11/11)**, incl. test_signatures, test_world,
+  test_world_inherit_class, test_distro_defines_distros, test_distro_no_set_distros.
+- After the move: rebuilt airenclave-image, kernel policy still in effect (config.queue has the 3 airenclave
+  fragments), `scripts/airgap-policy-test.sh` 12/12 PASS.
 
 ## Tested on hardware
 
