@@ -24,6 +24,15 @@ user's hardware test before tagging `cp-1.5`.** (CP1 done, tag `cp-1`.)
   files and offers only USB mass-storage devices. Internal SSD/HDD (NVMe, SATA/AHCI, eMMC) must never be
   usable. Enforce in the kernel by not building the internal-disk drivers, with udev/app filtering as
   a second layer.
+- **2026-11-22: "boot, then remove the stick" (copy-to-RAM).** The user plugs in the USB, it boots, the whole OS is
+  loaded into RAM, and a message says the USB can now be removed. Planned for CP6. Design notes:
+  - rootfs shipped as a compressed read-only **squashfs** file on the stick. An **initramfs** (bundled into the
+    kernel) copies it into tmpfs, verifies its checksum, mounts it from RAM with a tmpfs overlay for writes,
+    **unmounts the stick completely**, then switch_root to systemd, which shows the "you can remove the USB" message.
+  - The model must also be in RAM. llama.cpp mmaps the model, so a file on tmpfs is not loaded twice.
+  - Consequence: user documents/index cannot live on the boot stick if it is removed. They go on a separate USB
+    drive or SD card (storage chooser, CP4), or the user keeps the stick in. Decide in CP4.
+  - Boot time depends on stick speed (~2.5 GB: ~12 s at 200 MB/s on USB 3, ~90 s at 30 MB/s on cheap USB 2). Show progress.
 - **Models: permissive licences only** (Apache-2.0 / MIT, checked per model). No Llama (its acceptable use policy forbids military use).
 
 ## Checkpoint plan (revised 2026-11-22)
