@@ -63,6 +63,10 @@ Next: CP3 (llama.cpp runtime + licence-checked model), waiting for the user's go
   current CUDA EULA / driver licence (redistributable files and conditions) before building it. Costs noted:
   ~1-2 GB extra (RAM boot!), an out-of-tree kernel module, closed binaries (an audit trade-off).
 - **2026-11-23: selection weighs speed and answer quality,** tuned from the benchmark (user: "both").
+- **2026-11-23: model family = IBM Granite only** (Apache-2.0 per HF metadata; official IBM GGUF files with `.sig`
+  signatures; RAG/enterprise focus). Rejected: Llama (Meta AUP lists military/warfare as prohibited; confirmed in HF
+  metadata), Gemma (gated custom terms), Qwen2.5-3B (Qwen Research License, non-commercial). Qwen3 (Apache-2.0)
+  considered as a second family, but the user chose Granite alone. Phi-4-mini (MIT) is a possible later extra.
 - **Models: permissive licences only** (Apache-2.0 / MIT, checked per model). No Llama (its acceptable use policy forbids military use).
 
 ## Checkpoint plan (revised 2026-11-22)
