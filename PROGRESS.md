@@ -4,8 +4,8 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP1.5 — Own distro "AirEnclave Vault": DONE (tag `cp-1.5`, 2026-11-22).** Next proposed: CP1.6 "boot to RAM,
-remove USB" (waiting for the user's decision: CP1.6 now, or keep it in CP6).
+**CP1.6 — Boot to RAM, remove USB: built and verified in QEMU ✅ (12/12). Waiting for the user's hardware test
+before tagging `cp-1.6`.** (CP1.5 done, tag `cp-1.5`.)
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
 - genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
 - USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
@@ -42,6 +42,7 @@ remove USB" (waiting for the user's decision: CP1.6 now, or keep it in CP6).
 | CP0 | Inspect workspace and host | ✅ `cp-0` |
 | CP1 | Minimal bootable x86-64 image (QEMU + USB) | ✅ `cp-1` |
 | CP1.5 ✅ `cp-1.5` | Own distro (user writes it, guided): air-gap policy (no NTP/DNS/network services), DISTRO_FEATURES, licence policy; **kernel fragments: no BT/Wi-Fi/LAN/USB-net, no internal-disk drivers (NVMe/SATA/eMMC)**; enable UAS for fast USB storage | next |
+| CP1.6 | Boot to RAM: initramfs copies the squashfs OS into RAM, USB removable after boot | in progress |
 | CP2 | meta-rag layer foundation, `yocto-check-layer` clean (was CP3) | |
 | CP3 | llama.cpp runtime + model package; tok/s and RAM (was CP4) | |
 | CP4 | RAG pipeline (text, CLI) + **storage chooser: pick an external USB drive** for documents/index (was CP5) | |
@@ -221,6 +222,50 @@ Verification (QEMU):
   driver); no BT; systemd running. (runqemu's default attaches the disk via virtio-scsi, which the policy
   now blocks, so the script starts qemu directly.)
 - Still enabled, harmless: `systemd-network-generator.service` (it has nothing to act on without networkd). Mask it in CP6.
+
+### CP1.6 — Boot to RAM, remove the USB (2026-11-22)
+
+Build target is now **`airenclave-image`** (meta-airenclave), not core-image-minimal:
+`MACHINE=genericx86-64 bitbake airenclave-image ovmf`.
+
+Boot chain: UEFI → GRUB → `bzImage-initramfs` (kernel with **bundled** `airenclave-initramfs`)
+→ `/init` (initramfs-framework) → `85-airenclave` → `90-rootfs` (finds root already mounted) → `99-finish` → systemd.
+
+Files (meta-airenclave):
+- `classes-recipe/image_types_airenclave.bbclass`: custom image type `airenclave-os` = 4096-byte header
+  (`AIRENCLAVE-OS 1`, `size=`, `sha256=`) + `squashfs-zst`. Uses `${IMAGE_LINK_NAME}` (stable) and `stat -L`.
+- `recipes-core/images/airenclave-image.bb`: packagegroup-core-boot + MACHINE_EXTRA_RRECOMMENDS; adds the type,
+  `IMAGE_TYPEDEP:wic += airenclave-os`, `WKS_FILE = airenclave-usb.wks.in` (moved out of local.conf).
+- `recipes-core/images/airenclave-initramfs.bb`: initramfs-framework-base + our module + 90-rootfs (fallback) + busybox.
+- `recipes-core/initrdscripts/initramfs-module-airenclave-toram_1.0.bb` + `airenclave` script (installed as
+  `/init.d/85-airenclave`). Enabled by kernel option `airenclave.toram`. It finds the GPT partition named `airenclave-os`
+  via sysfs `PARTNAME=` (no udev), copies it in 16 MiB steps with percent progress into a tmpfs (size 90 percent of RAM),
+  checks the sha256, mounts the squashfs (loop, ro) plus a tmpfs overlay on `$ROOTFS_DIR`, writes
+  `/etc/issue.d/80-airenclave-ram.issue`. Messages go to **all** active consoles (`/sys/class/tty/console/active`).
+  Without `airenclave.toram` it does nothing.
+- `files/wic/airenclave-usb.wks.in`: ESP (bootimg_efi, bundled kernel) + raw partition `--part-name airenclave-os`
+  (`--part-type` Linux data, so Windows does not offer to format it). No ext4 rootfs partition, no fstab entries.
+  Cmdline `airenclave.toram`.
+- kernel fragment `airenclave-ramboot.cfg`: SQUASHFS, SQUASHFS_ZSTD, OVERLAY_FS, BLK_DEV_LOOP, DEVTMPFS, TMPFS,
+  BLK_DEV_INITRD (=y; the initramfs has no modules).
+- distro: `INITRAMFS_IMAGE = "airenclave-initramfs"`, `INITRAMFS_IMAGE_BUNDLE = "1"`.
+
+Lessons (bugs found while testing):
+- wic `--label` on a rawcopy partition sets a *filesystem* label (dosfslabel, max 11 chars). Use `--part-name` for the GPT name.
+- `IMAGE_NAME` contains the build time. Referencing it across image-type tasks breaks when one is not re-run, so use `IMAGE_LINK_NAME`.
+- `stat` on the `IMAGE_LINK_NAME` symlink returned 65 (the link length). Use `stat -L`.
+- The initramfs BusyBox has no `dd conv=` and no `truncate`. Append with `dd ... >> file`; oe-core already enables
+  `sha256sum` (sha256sum.cfg), so no busybox bbappend was needed (a redundant one was removed).
+- BitBake's shell parser rejects arithmetic expansion in recipe shell code. Use `expr`.
+- `/dev/console` is only the *last* `console=`; write messages to every active console.
+- Test hygiene: never run two test instances on the same work dir (shared FIFO).
+
+Verification (QEMU/OVMF, `scripts/airgap-policy-test.sh`, image booted as a USB stick): **12/12 PASS**: distro, the
+"you can remove the USB drive" message, root = overlay, USB not mounted, only `lo`, no BT, only USB disks visible
+(NVMe/SATA blocked), systemd running; **after `device_del` of the boot stick**: only the data stick left, still
+running, programs still work. OS image 42 MiB (squashfs-zst); kernel+initramfs 15 MiB.
+USB image: `airenclave-image-genericx86-64.rootfs-20261122180255.wic.zst`, 57M, sha256 `d8581510da53b815faa10a8656058527956385bfc4e05e1ef23b1d84da17a212`.
+Known, harmless: at power-off systemd cannot detach `/dev/loop0` (it backs the running root in RAM).
 
 ## Tested on hardware
 
