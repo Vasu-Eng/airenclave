@@ -1,0 +1,122 @@
+#!/bin/sh
+# AirEnclave Vault initramfs-framework module: boot the OS from RAM.
+#
+# Runs as /init.d/85-airenclave, before 90-rootfs. If it mounts the root
+# filesystem on $ROOTFS_DIR, 90-rootfs sees it is mounted and continues at once,
+# and 99-finish switches to it.
+#
+# Enabled by the kernel command line option "airenclave.toram". Without it this
+# module does nothing and 90-rootfs mounts root= as usual (e.g. in QEMU tests).
+#
+# Steps:
+#  1. find the GPT partition named "airenclave-os" (from sysfs, no udev needed)
+#  2. read its 4096-byte header (size + sha256, see image_types_airenclave.bbclass)
+#  3. copy the squashfs into a tmpfs, with progress, and verify the sha256
+#  4. mount it read-only from RAM with a tmpfs overlay for writes
+#  5. the USB stick is never mounted, so it can be removed at any time afterwards
+#
+# Options: airenclave.timeout=<s> (wait for the stick, default 30)
+
+# Print on every active console (e.g. the laptop screen *and* a serial console);
+# the framework's msg()/fatal() only write to /dev/console, the last console= given.
+airenclave_msg() {
+	for c in $(cat /sys/class/tty/console/active 2>/dev/null); do
+		printf '%b' "$*" > /dev/$c
+	done
+}
+
+airenclave_fatal() {
+	airenclave_msg "\n$1\n"
+	fatal "$1"
+}
+
+airenclave_enabled() {
+	[ -n "$bootparam_airenclave_toram" ]
+}
+
+airenclave_find_os() {
+	# GPT partition names appear as PARTNAME= in /sys/class/block/<dev>/uevent
+	for u in /sys/class/block/*/uevent; do
+		if grep -qx "PARTNAME=airenclave-os" "$u"; then
+			sed -n 's/^DEVNAME=//p' "$u"
+			return 0
+		fi
+	done
+	return 1
+}
+
+airenclave_run() {
+	RAM=/run/airenclave
+	timeout=${bootparam_airenclave_timeout:-30}
+
+	airenclave_msg "AirEnclave Vault: looking for the OS partition...\n"
+	C=0
+	while ! name=$(airenclave_find_os); do
+		if [ $C -ge $timeout ]; then
+			airenclave_fatal "AirEnclave Vault: OS partition 'airenclave-os' not found after ${timeout}s."
+		fi
+		sleep 1
+		C=$((C + 1))
+	done
+	dev=/dev/$name
+
+	hdr=$(dd if=$dev bs=4096 count=1 2>/dev/null | tr -d '\000')
+	if [ "$(echo "$hdr" | head -n 1)" != "AIRENCLAVE-OS 1" ]; then
+		airenclave_fatal "AirEnclave Vault: $dev has no valid OS header."
+	fi
+	size=$(echo "$hdr" | sed -n 's/^size=//p')
+	sha=$(echo "$hdr" | sed -n 's/^sha256=//p')
+	if [ -z "$size" ] || [ -z "$sha" ]; then
+		airenclave_fatal "AirEnclave Vault: incomplete OS header on $dev."
+	fi
+	# The image class guarantees a multiple of 4096 (mksquashfs pads to 4 KiB)
+	if [ $((size % 4096)) -ne 0 ]; then
+		airenclave_fatal "AirEnclave Vault: OS size $size is not a multiple of 4096."
+	fi
+	blocks=$((size / 4096))
+
+	mkdir -p $RAM
+	mount -t tmpfs -o mode=0700,size=90% airenclave-ram $RAM || airenclave_fatal "AirEnclave Vault: cannot create RAM disk."
+
+	airenclave_msg "AirEnclave Vault: copying the OS ($((size / 1048576)) MiB) from $dev into RAM...\n"
+	step=4096   # blocks per step = 16 MiB
+	done_=0
+	while [ $done_ -lt $blocks ]; do
+		n=$step
+		[ $((done_ + n)) -gt $blocks ] && n=$((blocks - done_))
+		# Append chunk by chunk (BusyBox dd here has no conv=notrunc support)
+		dd if=$dev bs=4096 skip=$((1 + done_)) count=$n 2>/dev/null >> $RAM/os.squashfs \
+			|| airenclave_fatal "AirEnclave Vault: read error on $dev (bad or removed USB stick?)."
+		done_=$((done_ + n))
+		airenclave_msg "\r  $((done_ * 100 / blocks))%"
+	done
+	airenclave_msg "\n"
+	if [ "$(stat -c %s $RAM/os.squashfs)" != "$size" ]; then
+		airenclave_fatal "AirEnclave Vault: incomplete copy from $dev (removed USB stick?)."
+	fi
+
+	airenclave_msg "AirEnclave Vault: verifying...\n"
+	if [ "$(sha256sum $RAM/os.squashfs | cut -d' ' -f1)" != "$sha" ]; then
+		airenclave_fatal "AirEnclave Vault: OS checksum mismatch: the USB stick is damaged or was modified. Not booting."
+	fi
+
+	mkdir -p $RAM/lower $RAM/upper $RAM/work
+	mount -t squashfs -o loop,ro $RAM/os.squashfs $RAM/lower || airenclave_fatal "AirEnclave Vault: cannot mount the OS image."
+	mount -t overlay overlay -o lowerdir=$RAM/lower,upperdir=$RAM/upper,workdir=$RAM/work $ROOTFS_DIR \
+		|| airenclave_fatal "AirEnclave Vault: cannot create the RAM overlay."
+
+	# Shown above every login prompt (agetty reads /etc/issue.d/*.issue)
+	mkdir -p $ROOTFS_DIR/etc/issue.d
+	cat > $ROOTFS_DIR/etc/issue.d/80-airenclave-ram.issue <<'ISSUE'
+  ***************************************************************
+  *  AirEnclave Vault is running entirely from memory.          *
+  *  You can now remove the USB drive.                          *
+  *  Nothing is written to any disk; power off erases all data. *
+  ***************************************************************
+
+ISSUE
+
+	airenclave_msg "\n"
+	airenclave_msg "AirEnclave Vault: OS loaded into RAM and verified. You can now remove the USB drive.\n"
+	airenclave_msg "\n"
+}

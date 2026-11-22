@@ -1,5 +1,6 @@
 Common targets:
-    core-image-minimal
+    airenclave-image
 
-  QEMU test:   runqemu qemux86-64 kvm nographic snapshot
-  USB image:   MACHINE=genericx86-64 bitbake core-image-minimal
+  USB image (boots into RAM):  MACHINE=genericx86-64 bitbake airenclave-image
+  Policy test (QEMU, UEFI):    airenclave/scripts/airgap-policy-test.sh build
+  QEMU quick test:             bitbake airenclave-image && runqemu qemux86-64 kvm nographic snapshot

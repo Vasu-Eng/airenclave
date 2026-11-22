@@ -287,15 +287,8 @@ INHERIT += "rm_work"
 EXTRA_IMAGE_FEATURES ?= "allow-empty-password empty-root-password allow-root-login"
 
 # --- genericx86-64 (USB) only ---
-# EFI USB image: real ESP, PARTUUIDs everywhere, no swap
-WKS_FILE:genericx86-64 = "airenclave-usb.wks.in"
-EFI_PROVIDER:genericx86-64 = "grub-efi"
 # The machine pulls in *all* of linux-firmware (~1 GB). Keep only what this kernel
-# can use: i915 (Intel GPU). The network firmware (rtl-nic) is gone because the
-# airenclave kernel has no network drivers.
+# can use: i915 (Intel GPU). (The disk layout and image contents are defined by
+# the airenclave-image recipe in meta-airenclave.)
 MACHINE_EXTRA_RRECOMMENDS:remove:genericx86-64 = "linux-firmware"
 MACHINE_EXTRA_RRECOMMENDS:append:genericx86-64 = " linux-firmware-i915"
-# core-image-minimal only installs packagegroup-core-boot, which ignores
-# MACHINE_EXTRA_RRECOMMENDS (only packagegroup-base uses it). Without this the
-# USB image has no kernel modules and no firmware. Replaced by an image recipe later.
-CORE_IMAGE_EXTRA_INSTALL:append:genericx86-64 = " ${MACHINE_EXTRA_RRECOMMENDS}"
