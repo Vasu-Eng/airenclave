@@ -1,0 +1,8 @@
+# AirEnclave Vault kernel policy. Added via KERNEL_FEATURES from our bbappend, so it
+# is applied AFTER the BSP/machine features (e.g. cfg/virtio.scc, netfilter, nfsd)
+# and cannot be silently re-enabled by them.
+define KFEATURE_DESCRIPTION "AirEnclave Vault: no communication hardware, USB/SD-only storage"
+define KFEATURE_COMPATIBILITY all
+
+kconf non-hardware airenclave-no-comms.cfg
+kconf non-hardware airenclave-usb-storage-only.cfg
