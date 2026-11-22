@@ -38,6 +38,24 @@ Next: CP3 (llama.cpp runtime + licence-checked model), waiting for the user's go
 - **2026-11-23: interface.** RAG app with a branded **TUI** (keyboard, full-screen text) in CP4, plus a CLI mode for
   scripting and benchmarks. Console branding (GRUB title, clean boot, banner) in CP6. A GUI only if customers ask,
   and then **native (Qt/Slint), never a browser engine. No browser components in the product, ever.**
+- **2026-11-23: hardware target.** **Minimum 4 GB RAM supported; 8 GB recommended** (state this clearly in docs and
+  on the boot report). Test hardware now: 16 GB laptops only (TUF F15; Meteor Lake laptop); 8 GB and 4 GB machines
+  later. Until then, low-end is simulated in QEMU (`-m 4G/8G`, `-smp 2`, `-cpu` models without AVX2).
+- **2026-11-23: benchmark-based model configuration (core of the USP).** Design:
+  - Several model **tiers** on the stick (illustrative sizes, actual models chosen in CP3 after licence checks):
+    S ~0.5-1.5B Q4 (~0.4-1 GB) for 4 GB / no-AVX2 laptops; M ~3-4B Q4 (~2-2.5 GB) for 8 GB; L ~7-8B Q4 (~4.5-5 GB)
+    for 16 GB+ or a usable GPU.
+  - At boot: **probe** (RAM total/free, CPU cores + AVX2/AVX-512/VNNI, GPU + VRAM), then a few-second
+    **`llama-bench`** per tier that fits; pick the **largest tier meeting the speed target**; show a hardware/benchmark
+    report on screen.
+  - **Copy only the chosen model into RAM** (tiers stored separately on the stick), so 4 GB laptops never load L.
+  - Save the chosen config on the user's data stick, keyed by a hardware fingerprint, so the next boot skips the benchmark.
+  - llama.cpp built with **all CPU variants + runtime dispatch** (baseline x86-64 up to AVX-512), so old CPUs work.
+  - RAG parameters (context length, top-k, batch sizes) scale with the tier (CP4/CP5).
+  - Speed target: the user has not set one yet. **Default proposal: generation >= 5 tokens/s and first answer
+    <= ~10 s, configurable.**
+  - Split: CP3 = runtime with all CPU variants + llama-bench, 2-3 licence-checked tiers, separate model storage,
+    manual benchmarks per tier on the TUF. CP5 = automatic probe/benchmark/selection + saved config + RAG benchmark report.
 - **Models: permissive licences only** (Apache-2.0 / MIT, checked per model). No Llama (its acceptable use policy forbids military use).
 
 ## Checkpoint plan (revised 2026-11-22)
