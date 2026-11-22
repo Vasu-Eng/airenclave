@@ -56,6 +56,13 @@ Next: CP3 (llama.cpp runtime + licence-checked model), waiting for the user's go
     <= ~10 s, configurable.**
   - Split: CP3 = runtime with all CPU variants + llama-bench, 2-3 licence-checked tiers, separate model storage,
     manual benchmarks per tier on the TUF. CP5 = automatic probe/benchmark/selection + saved config + RAG benchmark report.
+- **2026-11-23: GPU strategy.** (1) **Open-source Vulkan first** in the standard image: llama.cpp Vulkan backend,
+  Mesa ANV (Intel iGPU) + **NVK** (NVIDIA, e.g. the TUF's RTX 3050 Ti; needs a Mesa bbappend because oe-core's Mesa
+  does not offer the nouveau Vulkan driver) + nouveau kernel driver + NVIDIA GSP firmware. The benchmark chooses CPU
+  vs GPU per laptop. (2) **Next variant: `airenclave-image-nvidia` with NVIDIA's proprietary driver + CUDA.** Read the
+  current CUDA EULA / driver licence (redistributable files and conditions) before building it. Costs noted:
+  ~1-2 GB extra (RAM boot!), an out-of-tree kernel module, closed binaries (an audit trade-off).
+- **2026-11-23: selection weighs speed and answer quality,** tuned from the benchmark (user: "both").
 - **Models: permissive licences only** (Apache-2.0 / MIT, checked per model). No Llama (its acceptable use policy forbids military use).
 
 ## Checkpoint plan (revised 2026-11-22)
