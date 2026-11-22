@@ -4,13 +4,46 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP1 — Minimal bootable x86-64 image: DONE (tag `cp-1`, 2026-11-22). Waiting for approval to start CP2.**
+**CP1 — Minimal bootable x86-64 image: DONE (tag `cp-1`, 2026-11-22). Next: CP1.5 (own distro). Waiting for name, layout and go-ahead.**
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
 - genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
 - USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
   pass criteria by the user (see "Product decisions" below).
 
 ## Product decisions (from the user)
+
+- **2026-11-22: scope = OS + benchmark-driven RAG pipeline (the USP).** Voice (STT/TTS), Bluetooth audio and
+  the kiosk web UI are deferred. The interface for now is a CLI. The business context is in `yocto_project/plan.pdf`
+  ("Tier 1: Sovereign AI Live USB"). Target users: defence and research.
+- **2026-11-22: no wireless or wired communication at all**: no Bluetooth, Wi-Fi, Ethernet, USB network
+  adapters (usbnet/RNDIS/CDC/r8152, phone tethering), PPP/WWAN, NFC, Thunderbolt networking. Enforced in
+  the **kernel** (drivers not built), not only by disabling services. Loopback (`lo`) stays for local IPC.
+  This **supersedes** the earlier "keep Bluetooth for headphones" decision.
+- **2026-11-22: storage policy: user data only on external USB storage.** The OS asks where to store
+  files and offers only USB mass-storage devices. Internal SSD/HDD (NVMe, SATA/AHCI, eMMC) must never be
+  usable. Enforce in the kernel by not building the internal-disk drivers, with udev/app filtering as
+  a second layer.
+- **Models: permissive licences only** (Apache-2.0 / MIT, checked per model). No Llama (its acceptable use policy forbids military use).
+
+## Checkpoint plan (revised 2026-11-22)
+
+| CP | Content | Status |
+|---|---|---|
+| CP0 | Inspect workspace and host | ✅ `cp-0` |
+| CP1 | Minimal bootable x86-64 image (QEMU + USB) | ✅ `cp-1` |
+| CP1.5 | Own distro (user writes it, guided): air-gap policy (no NTP/DNS/network services), DISTRO_FEATURES, licence policy; **kernel fragments: no BT/Wi-Fi/LAN/USB-net, no internal-disk drivers (NVMe/SATA/eMMC)**; enable UAS for fast USB storage | next |
+| CP2 | meta-rag layer foundation, `yocto-check-layer` clean (was CP3) | |
+| CP3 | llama.cpp runtime + model package; tok/s and RAM (was CP4) | |
+| CP4 | RAG pipeline (text, CLI) + **storage chooser: pick an external USB drive** for documents/index (was CP5) | |
+| CP5 | Benchmark-driven tuning (USP): boot-time hardware probe + auto model/backend; RAG benchmark suite + report | |
+| CP6 | Production image and hardening: RAM-only/read-only root, LUKS data, internal disks never mounted (was CP7) | |
+| CP7 | Compliance and publishing: SBOM, CVE, no-network evidence, CI, Layer Index (was CP8) | |
+| Later | STT, TTS, voice loop, kiosk web UI | deferred |
+
+### Kernel facts that drive CP1.5 (linux-yocto 6.18.24 genericx86-64 `.config`, CP1 build)
+Built in (`=y`): NET, INET, BT, WIRELESS, WLAN, ETHERNET (E1000E), RFKILL, NVME_CORE, BLK_DEV_NVME, ATA,
+SATA_AHCI, MMC, MMC_SDHCI, MMC_SDHCI_PCI, SCSI, BLK_DEV_SD, USB_STORAGE. Modules: PPP, USB_NET_DRIVERS,
+USB_USBNET, USB_RTL8152. Not set: USB_UAS.
 
 - **2026-11-22: no networking in the product.** No SSH, no Wi-Fi, no Ethernet services. SSH is not a pass
   criterion. The dev-only SSH setting stays in the CP1 config (as tested) and is removed when the
