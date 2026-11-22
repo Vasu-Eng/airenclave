@@ -215,6 +215,13 @@ Verification (QEMU):
 
 ## Tested on hardware
 
+### CP1.5 AirEnclave Vault on the TUF F15 (user test, 2026-11-22)
+
+- ✅ `dmesg | grep -iE "nvme|ahci|sata|ata[0-9]"`: **zero output**. The kernel never probes the internal NVMe SSDs.
+- ✅ An SD card inserted appears in `/sys/class/block` (`mmcblk0` + partition), as intended (SD allowed). Not mounted.
+- ⏳ Waiting for confirmation: `ls /sys/class/net` = `lo` only, `ls /sys/class/bluetooth` absent, `/proc/partitions`
+  without `nvme*`, `/sys/block/mmcblk0/device/type` = `SD`.
+
 ### CP1 USB boot on ASUS TUF F15 FX507ZE (user test, photos in yocto_project/Pictures/, 2026-11-21)
 
 - Stick: SanDisk Ultra 128 GB, flashed with bmaptool; partitions/PARTUUIDs verified to match the image.
