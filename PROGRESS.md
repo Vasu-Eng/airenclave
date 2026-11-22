@@ -4,7 +4,8 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP1 — Minimal bootable x86-64 image: DONE (tag `cp-1`, 2026-11-22). Next: CP1.5 (own distro). Waiting for name, layout and go-ahead.**
+**CP1.5 — Own distro "AirEnclave Vault" (`DISTRO = "airenclave"`): built and verified in QEMU ✅. Waiting for the
+user's hardware test before tagging `cp-1.5`.** (CP1 done, tag `cp-1`.)
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
 - genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
 - USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
@@ -60,7 +61,10 @@ USB_USBNET, USB_RTL8152. Not set: USB_UAS.
 ## Workspace
 
 - The workspace root is `~/Projects/yocto_project` (shared with the earlier RPi5 learning project).
-  meta-rag lives at `yocto_project/meta-rag/` and has its own git repo (branch `wrynose`).
+  Since CP1.5 the git repo is `yocto_project/airenclave/` (branch `wrynose`). It holds two layers:
+  `meta-rag/` (software recipes: llama.cpp, RAG tools, later) and `meta-airenclave/` (distro policy,
+  kernel policy, wks, build templates), plus `scripts/` and this file. (Before CP1.5 the repo was
+  `yocto_project/meta-rag/`, a single layer.)
 - The build directory is `yocto_project/build/` (reused for this project).
 - The earlier RPi5 build output was backed up to `~/Projects/backup/yocto_build_backup/`
   (downloads 8.0 GB, sstate-cache 3.7 GB, tmp 43 GB).
@@ -126,6 +130,7 @@ don't push 15 GiB into swap. Revisit once we have measurements.
 - [x] CP1: build config kept as a TEMPLATECONF template in `conf/templates/offline-ai/`.
   Recreate a build dir with:
   `TEMPLATECONF=$PWD/meta-rag/conf/templates/offline-ai source source/oecore/oe-init-build-env build`
+  (since CP1.5: `TEMPLATECONF=$PWD/airenclave/meta-airenclave/conf/templates/airenclave source source/oecore/oe-init-build-env build`)
 - [x] CP1: `core-image-minimal` for qemux86-64 built: 5628 tasks, 0 errors, 4 warnings
   (3 upstream fetch failures resolved from mirrors, plus the expected "no bb files in meta-rag").
 
@@ -171,6 +176,42 @@ don't push 15 GiB into swap. Revisit once we have measurements.
 - Serial console login as root ✅
 - SSH: `ssh -p 2222 root@localhost` ✅, `sshd.socket` active.
 - Rootfs 126 MB (98 MB used). The guest has about 217 MB RAM by default.
+
+### CP1.5 — AirEnclave Vault distro (2026-11-22)
+
+Files (all in `meta-airenclave/`):
+- `conf/distro/airenclave.conf`: standalone on OE-Core (poky no longer in bblayers). DISTRO_FEATURES allowlist
+  via `DISTRO_FEATURES_DEFAULTS = "acl xattr ext2 vfat pci ipv4 seccomp ldconfig alsa"` (+ systemd usrmerge).
+  systemd without networkd/resolved/nss-resolve/timesyncd. TARGET_VENDOR `-airenclave`. Hash equivalence.
+  Kernel debug info for SPDX. `INCOMPATIBLE_LICENSE` (GPLv3) prepared but commented: **decision pending**.
+- `recipes-kernel/linux/linux-yocto_%.bbappend` + `airenclave-kmeta/features/airenclave/`:
+  `airenclave-policy.scc` -> `airenclave-no-comms.cfg`, `airenclave-usb-storage-only.cfg`, added through
+  `KERNEL_FEATURES:append:airenclave`, so it is merged **after** all BSP features.
+  - **Lesson:** as plain `.cfg` in SRC_URI they were merged *before* KERNEL_FEATURES, and qemu's `cfg/virtio.scc`
+    silently re-enabled VSOCKETS and SCSI_LOWLEVEL. `do_kernel_configcheck` did not report it, because
+    the last value matched the .config. Always verify the final `.config`, not just the audit.
+  - The audit now reports ~85 "did not make it" notes. These are all upstream feature options (Ethernet
+    vendors, Wi-Fi, BT sub-options, USB-net, SATA, ISDN) forced off by our parent options. Expected.
+- No-comms: NETDEVICES (all NICs incl. USB-net/tethering, PPP, virtio-net, Thunderbolt-net), WIRELESS, WLAN,
+  RFKILL, BT, NFC, WWAN, IEEE802154, CAN, VSOCKETS, USB_GADGET, IPV6 (auto-created `sit0`), NET_IPIP,
+  NET_IPGRE_DEMUX, NFSD, NFS_FS all off. INET stays (loopback).
+- Storage: BLK_DEV_NVME, NVME_CORE, ATA (SATA/AHCI/PATA), SCSI_LOWLEVEL (SAS/RAID HBAs, virtio-scsi) off.
+  USB_STORAGE + **USB_UAS** (new) on. SD: MMC, MMC_BLOCK, SDHCI PCI/ACPI, Realtek RTSX PCI/USB readers on.
+  **Open:** internal eMMC uses the same SDHCI driver, so filter in userspace (mmc type "MMC" vs "SD") in CP4/CP6.
+- Build config: DISTRO airenclave, no SSH (dev image keeps passwordless console root), firmware i915 only.
+  USB image `.wic.zst` = 63 MB (`core-image-minimal-genericx86-64.rootfs-20261122153538.wic.zst`,
+  sha256 `ecab1a1f22a8d46e4810c3ef9f532fc9cef5617e232b915cc0bf0f4004ccb62d`).
+
+Verification (QEMU):
+- qemux86-64: "Welcome to AirEnclave Vault 0.1.0!", os-release `ID=airenclave`, `/sys/class/net` = `lo` only
+  (127.0.0.1), no `/sys/class/bluetooth` or `/sys/class/rfkill`, `timedatectl`: NTP service n/a, systemd running,
+  no failed units, no nvme/ahci drivers, usb-storage + uas drivers present.
+- genericx86-64 USB image: `scripts/airgap-policy-test.sh <build-dir>` boots it under OVMF **as a USB stick**
+  with an emulated NVMe SSD, SATA/AHCI disk, e1000e NIC and USB network adapter, plus a second USB stick.
+  Result: **6/6 PASS**: only `lo`; disks = `sda:usb sdb:usb` (NVMe/SATA not visible, their PCI devices have no
+  driver); no BT; systemd running. (runqemu's default attaches the disk via virtio-scsi, which the policy
+  now blocks, so the script starts qemu directly.)
+- Still enabled, harmless: `systemd-network-generator.service` (it has nothing to act on without networkd). Mask it in CP6.
 
 ## Tested on hardware
 
