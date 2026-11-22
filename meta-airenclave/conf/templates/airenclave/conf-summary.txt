@@ -1,0 +1,2 @@
+AirEnclave Vault (DISTRO = airenclave): air-gapped, systemd, qemux86-64 by default.
+Use MACHINE=genericx86-64 for the UEFI-bootable USB image.

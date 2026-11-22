@@ -1,2 +1,0 @@
-Offline voice + RAG assistant (meta-rag): poky distro, systemd, qemux86-64 by default.
-Use MACHINE=genericx86-64 for the UEFI-bootable USB image.

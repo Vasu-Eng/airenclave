@@ -258,17 +258,17 @@ BB_DISKMON_DIRS ??= "\
 CONF_VERSION = "2"
 
 # ======================================================================
-# offline-ai (meta-rag) build settings: CP1
+# AirEnclave Vault build settings (distro policy lives in meta-airenclave)
 # ======================================================================
-DISTRO = "poky"
+DISTRO = "airenclave"
 # Default target is QEMU. For real hardware run:  MACHINE=genericx86-64 bitbake ...
 # (MACHINE is in BB_ENV_PASSTHROUGH_ADDITIONS via oe-init-build-env)
 MACHINE ?= "qemux86-64"
 
 # Use the same generic x86-64 baseline (core2-64, the genericx86-64 default) for QEMU,
 # so QEMU and USB images share all userspace packages and sstate. Upstream qemux86-64
-# defaults to x86-64-v3 (AVX2). Performance-critical code (llama.cpp, whisper.cpp)
-# gets runtime CPU dispatch in CP2/CP4 instead.
+# defaults to x86-64-v3 (AVX2). Performance-critical code (llama.cpp) gets runtime
+# CPU dispatch instead.
 DEFAULTTUNE:qemux86-64 = "core2-64"
 
 # Shared download/sstate dirs, outside build/ (already ignored by the repo's .gitignore)
@@ -282,29 +282,20 @@ PARALLEL_MAKE = "-j 10"
 # Free disk space: delete each recipe's work dir after it is built
 INHERIT += "rm_work"
 
-# systemd as init manager
-INIT_MANAGER = "systemd"
-
-# DEVELOPMENT ONLY: SSH server + passwordless root login (removed in CP7 hardening)
-EXTRA_IMAGE_FEATURES ?= "ssh-server-openssh allow-empty-password empty-root-password allow-root-login"
+# DEVELOPMENT ONLY: passwordless root login on the local console.
+# (No SSH: the distro has no networking.) Removed in the production image (CP6).
+EXTRA_IMAGE_FEATURES ?= "allow-empty-password empty-root-password allow-root-login"
 
 # --- genericx86-64 (USB) only ---
-# EFI USB image with our safe wks (PARTUUIDs everywhere, no swap)
-WKS_FILE:genericx86-64 = "offline-ai-usb.wks.in"
+# EFI USB image: real ESP, PARTUUIDs everywhere, no swap
+WKS_FILE:genericx86-64 = "airenclave-usb.wks.in"
 EFI_PROVIDER:genericx86-64 = "grub-efi"
-# The machine pulls in *all* of linux-firmware (~1 GB). Replace that with only the
-# firmware the linux-yocto genericx86-64 kernel can actually use: i915 (Intel GPU,
-# module) and rtl-nic (Realtek Ethernet, r8169 module). Intel Ethernet (e1000e) is
-# built in and needs no firmware. IWLWIFI and DRM_AMDGPU are not enabled in this
-# kernel, so their firmware would be dead weight. GPU/audio driver additions come
-# with kernel config fragments in CP2 (audio) and CP4 (GPU).
+# The machine pulls in *all* of linux-firmware (~1 GB). Keep only what this kernel
+# can use: i915 (Intel GPU). The network firmware (rtl-nic) is gone because the
+# airenclave kernel has no network drivers.
 MACHINE_EXTRA_RRECOMMENDS:remove:genericx86-64 = "linux-firmware"
-MACHINE_EXTRA_RRECOMMENDS:append:genericx86-64 = " \
-    linux-firmware-i915 \
-    linux-firmware-rtl-nic \
-"
+MACHINE_EXTRA_RRECOMMENDS:append:genericx86-64 = " linux-firmware-i915"
 # core-image-minimal only installs packagegroup-core-boot, which ignores
 # MACHINE_EXTRA_RRECOMMENDS (only packagegroup-base uses it). Without this the
-# USB image has no kernel modules (e.g. e1000e Ethernet) and no firmware.
-# Replaced by a proper image recipe in CP7.
+# USB image has no kernel modules and no firmware. Replaced by an image recipe later.
 CORE_IMAGE_EXTRA_INSTALL:append:genericx86-64 = " ${MACHINE_EXTRA_RRECOMMENDS}"
