@@ -4,8 +4,8 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP1.5 — Own distro "AirEnclave Vault" (`DISTRO = "airenclave"`): built and verified in QEMU ✅. Waiting for the
-user's hardware test before tagging `cp-1.5`.** (CP1 done, tag `cp-1`.)
+**CP1.5 — Own distro "AirEnclave Vault": DONE (tag `cp-1.5`, 2026-11-22).** Next proposed: CP1.6 "boot to RAM,
+remove USB" (waiting for the user's decision: CP1.6 now, or keep it in CP6).
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
 - genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
 - USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
@@ -41,7 +41,7 @@ user's hardware test before tagging `cp-1.5`.** (CP1 done, tag `cp-1`.)
 |---|---|---|
 | CP0 | Inspect workspace and host | ✅ `cp-0` |
 | CP1 | Minimal bootable x86-64 image (QEMU + USB) | ✅ `cp-1` |
-| CP1.5 | Own distro (user writes it, guided): air-gap policy (no NTP/DNS/network services), DISTRO_FEATURES, licence policy; **kernel fragments: no BT/Wi-Fi/LAN/USB-net, no internal-disk drivers (NVMe/SATA/eMMC)**; enable UAS for fast USB storage | next |
+| CP1.5 ✅ `cp-1.5` | Own distro (user writes it, guided): air-gap policy (no NTP/DNS/network services), DISTRO_FEATURES, licence policy; **kernel fragments: no BT/Wi-Fi/LAN/USB-net, no internal-disk drivers (NVMe/SATA/eMMC)**; enable UAS for fast USB storage | next |
 | CP2 | meta-rag layer foundation, `yocto-check-layer` clean (was CP3) | |
 | CP3 | llama.cpp runtime + model package; tok/s and RAM (was CP4) | |
 | CP4 | RAG pipeline (text, CLI) + **storage chooser: pick an external USB drive** for documents/index (was CP5) | |
@@ -228,8 +228,10 @@ Verification (QEMU):
 
 - ✅ `dmesg | grep -iE "nvme|ahci|sata|ata[0-9]"`: **zero output**. The kernel never probes the internal NVMe SSDs.
 - ✅ An SD card inserted appears in `/sys/class/block` (`mmcblk0` + partition), as intended (SD allowed). Not mounted.
-- ⏳ Waiting for confirmation: `ls /sys/class/net` = `lo` only, `ls /sys/class/bluetooth` absent, `/proc/partitions`
-  without `nvme*`, `/sys/block/mmcblk0/device/type` = `SD`.
+- ✅ `ls /sys/class/net` = **`lo` only** (user confirmed).
+- ✅ The user reports zero output for the dmesg checks (internal storage, and NIC/Wi-Fi/Bluetooth drivers).
+- Not tested: `/sys/block/mmcblk0/device/type` (SD vs eMMC). The TUF has no eMMC; the SD-vs-eMMC filter is CP4 work.
+  `/proc/partitions` and `/sys/class/bluetooth` were not reported separately; the dmesg results cover the same ground.
 
 ### CP1 USB boot on ASUS TUF F15 FX507ZE (user test, photos in yocto_project/Pictures/, 2026-11-21)
 
