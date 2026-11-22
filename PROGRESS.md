@@ -4,8 +4,8 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP1.6 — Boot to RAM, remove USB: built and verified in QEMU ✅ (12/12). Waiting for the user's hardware test
-before tagging `cp-1.6`.** (CP1.5 done, tag `cp-1.5`.)
+**CP1.6 — Boot to RAM, remove USB: DONE (tag `cp-1.6`, 2026-11-23).** Next: CP2 (meta-rag layer foundation),
+waiting for the user's go-ahead.
 - qemux86-64: built and tested in QEMU ✅ (2026-11-20)
 - genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
 - USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
@@ -33,6 +33,11 @@ before tagging `cp-1.6`.** (CP1.5 done, tag `cp-1.5`.)
   - Consequence: user documents/index cannot live on the boot stick if it is removed. They go on a separate USB
     drive or SD card (storage chooser, CP4), or the user keeps the stick in. Decide in CP4.
   - Boot time depends on stick speed (~2.5 GB: ~12 s at 200 MB/s on USB 3, ~90 s at 30 MB/s on cheap USB 2). Show progress.
+- **2026-11-23: focus = military/defence product (AirEnclave Vault).** A Windows/Linux "local AI studio" app idea
+  is parked (not in scope).
+- **2026-11-23: interface.** RAG app with a branded **TUI** (keyboard, full-screen text) in CP4, plus a CLI mode for
+  scripting and benchmarks. Console branding (GRUB title, clean boot, banner) in CP6. A GUI only if customers ask,
+  and then **native (Qt/Slint), never a browser engine. No browser components in the product, ever.**
 - **Models: permissive licences only** (Apache-2.0 / MIT, checked per model). No Llama (its acceptable use policy forbids military use).
 
 ## Checkpoint plan (revised 2026-11-22)
@@ -42,7 +47,7 @@ before tagging `cp-1.6`.** (CP1.5 done, tag `cp-1.5`.)
 | CP0 | Inspect workspace and host | ✅ `cp-0` |
 | CP1 | Minimal bootable x86-64 image (QEMU + USB) | ✅ `cp-1` |
 | CP1.5 ✅ `cp-1.5` | Own distro (user writes it, guided): air-gap policy (no NTP/DNS/network services), DISTRO_FEATURES, licence policy; **kernel fragments: no BT/Wi-Fi/LAN/USB-net, no internal-disk drivers (NVMe/SATA/eMMC)**; enable UAS for fast USB storage | next |
-| CP1.6 | Boot to RAM: initramfs copies the squashfs OS into RAM, USB removable after boot | in progress |
+| CP1.6 ✅ `cp-1.6` | Boot to RAM: initramfs copies the squashfs OS into RAM, USB removable after boot | done |
 | CP2 | meta-rag layer foundation, `yocto-check-layer` clean (was CP3) | |
 | CP3 | llama.cpp runtime + model package; tok/s and RAM (was CP4) | |
 | CP4 | RAG pipeline (text, CLI) + **storage chooser: pick an external USB drive** for documents/index (was CP5) | |
@@ -268,6 +273,12 @@ USB image: `airenclave-image-genericx86-64.rootfs-20261122180255.wic.zst`, 57M, 
 Known, harmless: at power-off systemd cannot detach `/dev/loop0` (it backs the running root in RAM).
 
 ## Tested on hardware
+
+### CP1.6 boot to RAM on the ASUS TUF F15 (user test, 2026-11-23)
+
+- ✅ The new USB image boots (SanDisk 128 GB stick); the user reports it "running fine".
+- ✅ Copy into RAM (42 MiB OS) is effectively immediate ("immediately").
+- ✅ **USB pulled out after boot: the OS keeps working and is stable** (user confirmed).
 
 ### CP1.5 AirEnclave Vault on the TUF F15 (user test, 2026-11-22)
 
