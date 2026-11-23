@@ -13,9 +13,12 @@
 #  2. read its 4096-byte header (size + sha256, see image_types_airenclave.bbclass)
 #  3. copy the squashfs into a tmpfs, with progress, and verify the sha256
 #  4. mount it read-only from RAM with a tmpfs overlay for writes
-#  5. the USB stick is never mounted, so it can be removed at any time afterwards
+#  5. copy one language model from its own partition into RAM and verify it
+#     (see airenclave_load_model); /run/airenclave/model -> the loaded model
+#  6. the USB stick is never mounted, so it can be removed at any time afterwards
 #
 # Options: airenclave.timeout=<s> (wait for the stick, default 30)
+#          airenclave.model=auto|none|<model recipe> (default auto)
 
 # Print on every active console (e.g. the laptop screen *and* a serial console);
 # the framework's msg()/fatal() only write to /dev/console, the last console= given.
@@ -34,15 +37,92 @@ airenclave_enabled() {
 	[ -n "$bootparam_airenclave_toram" ]
 }
 
-airenclave_find_os() {
+airenclave_find_part() {
 	# GPT partition names appear as PARTNAME= in /sys/class/block/<dev>/uevent
 	for u in /sys/class/block/*/uevent; do
-		if grep -qx "PARTNAME=airenclave-os" "$u"; then
+		if grep -qx "PARTNAME=$1" "$u"; then
 			sed -n 's/^DEVNAME=//p' "$u"
 			return 0
 		fi
 	done
 	return 1
+}
+
+# Copy one language model from its own USB partition into RAM (before the user may pull
+# the stick). Which one: airenclave.model=auto|none|<recipe>, see AIRENCLAVE_MODELS in
+# the distro. Size, sha256 and partition name come from model.info inside the OS image,
+# which was verified above, so a modified model partition is detected.
+# A missing or bad model never stops the boot: the OS runs without a model.
+airenclave_load_model() {
+	M=$RAM/lower/usr/share/airenclave/models
+	want=${bootparam_airenclave_model:-auto}
+	[ "$want" = none ] && return 0
+	if [ ! -f $M/tiers ]; then
+		airenclave_msg "AirEnclave Vault: this image contains no language model.\n"
+		return 0
+	fi
+	ram=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+	pick=""
+	while read pn min; do
+		[ -n "$pn" ] || continue
+		if [ "$want" = auto ]; then
+			[ "$ram" -ge "$min" ] && pick=$pn
+		elif [ "$want" = "$pn" ]; then
+			pick=$pn
+		fi
+	done < $M/tiers
+	if [ -z "$pick" ]; then
+		if [ "$want" = auto ]; then
+			airenclave_msg "AirEnclave Vault: WARNING: $ram MiB RAM is not enough for any model in this image.\n"
+		else
+			airenclave_msg "AirEnclave Vault: WARNING: model '$want' is not in this image.\n"
+		fi
+		return 0
+	fi
+
+	info=$M/$pick/model.info
+	size=$(sed -n 's/^size=//p' $info)
+	sha=$(sed -n 's/^sha256=//p' $info)
+	part=$(sed -n 's/^partname=//p' $info)
+	if ! name=$(airenclave_find_part "$part"); then
+		airenclave_msg "AirEnclave Vault: WARNING: partition '$part' for model $pick not found.\n"
+		return 0
+	fi
+	dev=/dev/$name
+	dir=$RAM/models/$pick
+	mkdir -p $dir
+
+	blocks=$((size / 4096))
+	rest=$((size % 4096))
+	airenclave_msg "AirEnclave Vault: loading model $pick ($((size / 1048576)) MiB, RAM $ram MiB) into RAM...\n"
+	step=4096   # blocks per step = 16 MiB
+	done_=0
+	while [ $done_ -lt $blocks ]; do
+		n=$step
+		[ $((done_ + n)) -gt $blocks ] && n=$((blocks - done_))
+		if ! dd if=$dev bs=4096 skip=$done_ count=$n 2>/dev/null >> $dir/model.gguf; then
+			airenclave_msg "\nAirEnclave Vault: WARNING: read error on $dev, no model loaded.\n"
+			rm -rf $dir
+			return 0
+		fi
+		done_=$((done_ + n))
+		airenclave_msg "\r  $((done_ * 100 / blocks))%"
+	done
+	# The last partial block (GGUF files are not a multiple of 4096 bytes)
+	[ $rest -gt 0 ] && dd if=$dev bs=1 skip=$((blocks * 4096)) count=$rest 2>/dev/null >> $dir/model.gguf
+	airenclave_msg "\n"
+
+	airenclave_msg "AirEnclave Vault: verifying the model...\n"
+	if [ "$(stat -c %s $dir/model.gguf)" != "$size" ] || \
+	   [ "$(sha256sum $dir/model.gguf | cut -d' ' -f1)" != "$sha" ]; then
+		airenclave_msg "AirEnclave Vault: WARNING: model $pick is damaged or was modified. Not loaded.\n"
+		rm -rf $dir
+		return 0
+	fi
+	cp $info $dir/model.info
+	# The one active model, for the assistant and llama.cpp tools
+	ln -sfn models/$pick $RAM/model
+	airenclave_msg "AirEnclave Vault: model $pick loaded and verified.\n"
 }
 
 airenclave_run() {
@@ -51,7 +131,7 @@ airenclave_run() {
 
 	airenclave_msg "AirEnclave Vault: looking for the OS partition...\n"
 	C=0
-	while ! name=$(airenclave_find_os); do
+	while ! name=$(airenclave_find_part airenclave-os); do
 		if [ $C -ge $timeout ]; then
 			airenclave_fatal "AirEnclave Vault: OS partition 'airenclave-os' not found after ${timeout}s."
 		fi
@@ -104,6 +184,8 @@ airenclave_run() {
 	mount -t squashfs -o loop,ro $RAM/os.squashfs $RAM/lower || airenclave_fatal "AirEnclave Vault: cannot mount the OS image."
 	mount -t overlay overlay -o lowerdir=$RAM/lower,upperdir=$RAM/upper,workdir=$RAM/work $ROOTFS_DIR \
 		|| airenclave_fatal "AirEnclave Vault: cannot create the RAM overlay."
+
+	airenclave_load_model
 
 	# Shown above every login prompt (agetty reads /etc/issue.d/*.issue)
 	mkdir -p $ROOTFS_DIR/etc/issue.d

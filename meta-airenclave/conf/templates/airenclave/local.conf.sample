@@ -292,3 +292,8 @@ EXTRA_IMAGE_FEATURES ?= "allow-empty-password empty-root-password allow-root-log
 # the airenclave-image recipe in meta-airenclave.)
 MACHINE_EXTRA_RRECOMMENDS:remove:genericx86-64 = "linux-firmware"
 MACHINE_EXTRA_RRECOMMENDS:append:genericx86-64 = " linux-firmware-i915"
+
+# DEVELOPMENT: only tiers S and M on the stick (~3.1 GB). Disk space on the build PC is
+# limited, and every model is stored up to 4 times (download, deploy link, .wic, .wic.zst).
+# Remove this line for a release build with all four models (needs a 32 GB stick).
+AIRENCLAVE_MODELS = "gguf-granite-4.0-h-1b:3000 gguf-granite-4.2-3b:6500"
