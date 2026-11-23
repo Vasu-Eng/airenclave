@@ -4,12 +4,10 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP2 — Layer foundation: DONE (tag `cp-2`, 2026-11-23).** `yocto-check-layer`: meta-rag PASS, meta-airenclave PASS.
-Next: CP3 (llama.cpp runtime + licence-checked model), waiting for the user's go-ahead.
-- qemux86-64: built and tested in QEMU ✅ (2026-11-20)
-- genericx86-64 USB image: built and boot-tested under UEFI in QEMU (OVMF) ✅. **Waiting for a real USB boot on the laptop**
-- USB boot confirmed on hardware (TUF F15 and a Meteor Lake laptop). SSH was dropped from the
-  pass criteria by the user (see "Product decisions" below).
+**CP3 — LLM runtime: IN PROGRESS.** Done: llama-cpp recipe (b12634, all CPU variants), GPU strategy, Granite tiers
+(S/M/L-fast/L-quality, see Product decisions). Next: model recipes, model storage on the stick, signature check,
+llama.cpp + model in the image, open-source Vulkan, tokens/s + RAM on the TUF.
+CP2 — Layer foundation: DONE (tag `cp-2`, 2026-11-23).
 
 ## Product decisions (from the user)
 
@@ -67,6 +65,30 @@ Next: CP3 (llama.cpp runtime + licence-checked model), waiting for the user's go
   signatures; RAG/enterprise focus). Rejected: Llama (Meta AUP lists military/warfare as prohibited; confirmed in HF
   metadata), Gemma (gated custom terms), Qwen2.5-3B (Qwen Research License, non-commercial). Qwen3 (Apache-2.0)
   considered as a second family, but the user chose Granite alone. Phi-4-mini (MIT) is a possible later extra.
+- **2026-11-23: model tiers (user chose option C for L: ship both, the benchmark picks).** All Q4_K_M, Apache-2.0,
+  values read directly from `https://huggingface.co/api/models/ibm-granite/<repo>?blobs=true` (LFS sha256 + size):
+
+  | Tier | Model (repo `ibm-granite/…-GGUF`, file `…-Q4_K_M.gguf`) | Arch (GGUF) | Bytes | sha256 | Repo commit |
+  |---|---|---|---|---|---|
+  | S (4 GB) | granite-4.0-h-1b | granitehybrid | 901162208 | da3d737121a96f3c9a316685212376257a7f167b74380855666dd488d6af3bcb | 408580999f394d67b425c1e99ae9fe4a540c9672 |
+  | M (8 GB) | granite-4.2-3b | granite (dense) | 2244011552 | e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5 | c40945d71cd90f249a56985e8155551a9188dc30 |
+  | L-fast | granite-4.0-h-tiny (MoE 64 experts, 6 active) | granitehybrid | 4230976352 | 5a38b08c441ae1adbafb1d2b8a7167e0d48734d83af68b268cefea1eec553dcd | 240a43d5efe7bdcfa4205b0019bb95e4cc6e5315 |
+  | L-quality | granite-4.2-8b | granite (dense) | 5347917952 | 16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311 | 93f3f6a8938ee922b784cf4e5b4203cd3428df8f |
+
+  Total ~12.7 GB of models, so the **USB stick must be 32 GB**. Only the chosen tier is copied into RAM.
+  Architecture checked from the first 8 KB of each GGUF (`general.architecture`); llama.cpp b12634 `src/llama-arch.cpp`
+  has both `granite` and `granitehybrid`. Rejected: granite-4.0-h-micro (4.2-3b is much stronger for +0.3 GB),
+  granite-4.1 (superseded, and its repos have no signature).
+  Quality (IBM model cards, MMLU-Pro): 4.0 h-micro 43.5, h-tiny 44.9; 4.2-3b 67.8, 4.2-8b 74.0. Different eval setups
+  (4.2 likely in thinking mode), so this is not an exact comparison. Our own benchmark decides.
+  4.2 "thinks" by default (`<think>`); it also has non-thinking and low-effort modes. Choose per tier from the benchmark.
+- **Model signatures (`.sig`, 4.2: `model.sig`)**: Sigstore bundle v0.3, DSSE in-toto, predicate
+  `https://model_signing/signature/v1.0` (OpenSSF `model_signing`), listing file names + sha256.
+  4.0: X.509 code-signing certificate "International Business Machines Corporation", issued by DigiCert Trusted G4
+  Code Signing RSA4096 SHA384 2021 CA1, no transparency-log entry. 4.2: Sigstore keyless, Fulcio certificate SAN
+  `Granite-sign@ibm.com`, 1 Rekor entry + timestamp. The signed digests equal the HF sha256 above (checked for
+  h-1b and 4.2-3b). **So far only decoded, not cryptographically verified.** Plan: verify with `model_signing` on the
+  build host (never on the device) and keep the bundle and its result in the evidence pack.
 - **Models: permissive licences only** (Apache-2.0 / MIT, checked per model). No Llama (its acceptable use policy forbids military use).
 
 ## Checkpoint plan (revised 2026-11-22)
