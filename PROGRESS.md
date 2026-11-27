@@ -4,9 +4,9 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 
 ## Current checkpoint
 
-**CP3 — LLM runtime: IN PROGRESS.** Done: llama-cpp recipe (b12634, all CPU variants), GPU strategy, Granite tiers
-(S/M/L-fast/L-quality, see Product decisions). Next: model recipes, model storage on the stick, signature check,
-llama.cpp + model in the image, open-source Vulkan, tokens/s + RAM on the TUF.
+**CP3 — LLM runtime: IN PROGRESS.** Done: llama-cpp recipe, Granite tiers, model recipes, one partition per model,
+model copied into RAM and verified at boot, QEMU test 14/14 (see "CP3" below). Next: user hardware test
+(tokens/s + RAM on the TUF), open-source Vulkan (Intel + NVK), signature verification on the build host.
 CP2 — Layer foundation: DONE (tag `cp-2`, 2026-11-23).
 
 ## Product decisions (from the user)
@@ -322,6 +322,37 @@ Verification (QEMU/OVMF, `scripts/airgap-policy-test.sh`, image booted as a USB 
 running, programs still work. OS image 42 MiB (squashfs-zst); kernel+initramfs 15 MiB.
 USB image: `airenclave-image-genericx86-64.rootfs-20261122180255.wic.zst`, 57M, sha256 `d8581510da53b815faa10a8656058527956385bfc4e05e1ef23b1d84da17a212`.
 Known, harmless: at power-off systemd cannot detach `/dev/loop0` (it backs the running root in RAM).
+
+### CP3 — LLM runtime (in progress)
+Files:
+- `meta-rag/recipes-ai/llama-cpp/llama-cpp_git.bb`: llama.cpp b12634, shared libs, all 14 x86 CPU variants loaded at runtime.
+- `meta-rag/classes-recipe/gguf-model.bbclass` + `meta-rag/recipes-ai/models/gguf-granite-*.bb` (4 models): fetch the
+  GGUF, signature and model card from one pinned HF commit, sha256 checked by the fetcher and again in do_deploy.
+  LIC_FILES_CHKSUM tracks the card's `license: apache-2.0` line. Package `${PN}` = model.info/model.sig/README.md in
+  `/usr/share/airenclave/models/<pn>/` (licence manifest!). do_deploy = hard link to DL_DIR, `SSTATE_SKIP_CREATION`
+  (a model takes disk space once until the .wic). `EXCLUDE_FROM_WORLD` (yocto-check-layer must not fetch GBs).
+- Distro: `AIRENCLAVE_MODELS` ("<recipe>:<min RAM MiB>", preference order). local.conf (dev): S + M only.
+- Image: installs llama-cpp + model packages, writes `/usr/share/airenclave/models/tiers`, adds one raw GPT partition
+  per model via `${AIRENCLAVE_MODEL_PARTS}` in the wks (Python function in the image recipe). meta-airenclave now
+  `LAYERDEPENDS = "core rag"`.
+- initramfs `85-airenclave`: `airenclave_load_model`: `airenclave.model=auto|none|<recipe>`; auto = last tier whose
+  min RAM <= MemTotal. Copies the partition into the RAM tmpfs (`/run/airenclave/models/<pn>/model.gguf`), checks
+  size + sha256 from model.info (inside the verified OS image), `/run/airenclave/model` -> active model. A bad or
+  missing model never stops the boot. Runs before the "remove the USB" message.
+Lessons:
+- **llama.cpp without `-c` uses the model's full 128K context: ~3 GB extra RAM for the 0.9 GB h-1b model, OOM-killed
+  in 4 GB QEMU.** With `-c 4096` it runs. Context size per tier is a CP5 benchmark parameter (decides if a tier fits).
+- Editing a class while BitBake runs gives many "basehash changed when reparsing" errors; not real nondeterminism
+  (clean rerun: 0 errors).
+- HF `resolve/<commit>/<file>` URLs redirect to a CDN with byte-range support: the GGUF header (`general.architecture`)
+  can be checked from the first 8 KB without downloading the model.
+- granite-4.2-8b: main's model.sig does not match the files (see the model decision above), pinned the signed build.
+Verification (2026-11-28, QEMU, genericx86-64 image with S + M, 3.16 GB .wic.zst):
+- `MEM=1024 scripts/airgap-policy-test.sh build`: 13/13 PASS (no model with too little RAM, boot continues).
+- `MEM=4096 scripts/airgap-policy-test.sh build`: 14/14 PASS. Boot: OS 53 MiB + model h-1b 859 MiB copied and
+  verified, then "remove the USB". After the unplug: `llama-completion -c 4096 --temp 0` -> "The capital of France is Paris."
+- Licence manifest: gguf-granite-4.0-h-1b / -4.2-3b Apache-2.0, llama-cpp MIT & BSD-2-Clause & Unlicense & PD.
+- Not yet: speed and RAM on real hardware, Vulkan/GPU, model M and L at boot, signature verification.
 
 ### CP2 — Layer foundation (2026-11-23)
 

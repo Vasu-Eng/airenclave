@@ -61,7 +61,7 @@ printf 'device_del bootstick\n' > "$W/in"; sleep 2
 printf '\001c' > "$W/in"; sleep 3; printf '\n' > "$W/in"; sleep 1
 R2=$(guest "$probe; echo \"@WORKS \$(ls /usr/bin | wc -l)\"")
 # Language model (after the unplug, so it must run from RAM): which one was loaded, and does llama.cpp answer correctly (greedy decoding)
-RM=$(guest 'echo "@MODEL $(basename $(readlink /run/airenclave/model) 2>/dev/null)"; echo "@ANSWER $(llama-completion -m /run/airenclave/model/model.gguf -no-cnv --temp 0 -n 12 -p "The capital of France is" 2>/dev/null | tr "\n" " ")"' 240)
+RM=$(guest 'echo "@MODEL $(basename $(readlink /run/airenclave/model) 2>/dev/null)"; echo "@ANSWER $(llama-completion -m /run/airenclave/model/model.gguf -c 4096 -no-cnv --temp 0 -n 12 -p "The capital of France is" 2>/dev/null | tr "\n" " ")"' 240)
 
 printf 'poweroff\n' > "$W/in"; wait $QPID || true
 echo "--- before unplugging the boot stick"; echo "$R1"
