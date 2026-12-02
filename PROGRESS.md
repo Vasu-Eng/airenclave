@@ -5,8 +5,9 @@ Offline Voice + RAG Assistant: Yocto image for x86-64, booting from USB.
 ## Current checkpoint
 
 **CP3 — LLM runtime: IN PROGRESS.** Done: llama-cpp recipe, Granite tiers, model recipes, one partition per model,
-model copied into RAM and verified at boot, QEMU test 14/14 (see "CP3" below). Next: user hardware test
-(tokens/s + RAM on the TUF), open-source Vulkan (Intel + NVK), signature verification on the build host.
+model copied into RAM and verified at boot, QEMU test 14/14 (see "CP3" below). Hardware test done on the
+ASUS Vivobook 16 (2026-12-02): model M loaded into RAM at boot, runs with the USB stick removed, see "Benchmarks".
+Next: `-t 4,6,8` + `-tb`, RAM under load, open-source Vulkan (Intel + NVK), signature verification on the build host.
 CP2 — Layer foundation: DONE (tag `cp-2`, 2026-11-23).
 
 ## Product decisions (from the user)
@@ -377,6 +378,27 @@ Maintainer contact (user's choice, "for now"): `Vasu-Eng <kesharwanivasudev@gmai
 
 ## Tested on hardware
 
+### CP3 LLM runtime on the ASUS Vivobook 16 X1607CA (user test, photos Pictures/5.jpeg, 6.jpeg, 2026-12-02)
+
+Hardware: Intel Core Ultra 5 225H per ASUS spec (4 P + 8 E + 2 LP-E = 14 cores, no SMT; confirm via
+`/proc/cpuinfo`), 32 GB DDR5. `nproc` = 14 matches.
+- ✅ Boot: `gguf-granite-4.2-3b` (auto tier) copied into RAM and verified; `/run/airenclave/models/` holds it.
+- ✅ USB stick removed, `llama-cli` chat works (correct answers), `llama-bench` see "Benchmarks".
+- ✅ Loader behaved as designed on a damaged model: sha256 mismatch -> model skipped, OS booted without it.
+- ⚠️ Console shows UTF-8 as mojibake (`â€™`): console/locale is not UTF-8. Fix in the image later.
+- ⚠️ Granite 4.2 chat output contains empty `<think></think>` tags. Hide in the CP4 app (reasoning format option).
+- ⏳ `free -m` under load not recorded yet.
+
+Flashing lessons (SanDisk Ultra 128 GB, flashed on the build host = TUF F15):
+- First flash: the 3b model partition was damaged (sha256 mismatch on the Vivobook and on the host read-back),
+  most likely the stick dropped or was removed before the write finished.
+- Second flash went into a **regular file `/dev/sda`** (3.2 GB in devtmpfs/RAM): the stick was disconnected at that
+  moment, so bmaptool created a file. Check `ls -l /dev/sdX` shows `b` before flashing; remove the stray file
+  with `sudo rm /dev/sda`, then replug.
+- Third flash: `cannot synchronize '/dev/sda': Input/output error` at 22 %, the stick dropped off the bus.
+- Fourth flash on another USB port: success; read-back `sudo head -c <size> /dev/sda4 | sha256sum` matches model.info.
+- Always verify with a read-back: bmaptool checks the image it reads, not what reached the stick.
+
 ### CP1.6 boot to RAM on the ASUS TUF F15 (user test, 2026-11-23)
 
 - ✅ The new USB image boots (SanDisk 128 GB stick); the user reports it "running fine".
@@ -433,7 +455,25 @@ Maintainer contact (user's choice, "for now"): `Vasu-Eng <kesharwanivasudev@gmai
    no automounter, fstab uses USB UUIDs only). Revisit in CP7 hardening.
 9. Dev image: root has no password and SSH is enabled. Use it on a trusted network only.
 6. NVIDIA GPU strategy: decide in CP4.
+10. USB dropouts only on the TUF F15 (CP1 EIO, CP3 flash I/O error at 22 %); the Vivobook and the Meteor Lake
+    laptop read the stick fine. If it recurs on a good port, replace the stick (`f3probe`).
+11. CP3 follow-up on the Vivobook: `llama-bench -t 4,6,8`, confirm `-t <best> -tb 14`, `free -m` under load,
+    confirm the CPU model.
 
 ## Benchmarks
 
-None yet (CP4, CP7).
+### CP3: granite-4.2-3b Q4_K_M (2.09 GiB, 3.66 B), ASUS Vivobook 16, Core Ultra 5 225H, CPU only, from RAM (2026-12-02)
+
+llama.cpp b12634, backend `libggml-cpu-alderlake.so` (picked at runtime; the AVX-VNNI variant).
+
+| threads | pp512 (tok/s) | tg128 (tok/s) |
+|---|---|---|
+| 6 (4 P + 2 E) | 55.05 ± 1.10 | **16.71 ± 0.08** |
+| 14 (all) | **91.45 ± 0.87** | 6.42 ± 0.35 |
+
+- Generation is memory-bandwidth bound (~2.1 GB per token x 16.7 ≈ 35 GB/s); E-cores slow it down 2.6x.
+  Prompt processing is compute bound and gains from all cores. Use `-t <best> -tb 14` (to be confirmed);
+  thread choice per CPU is a CP5 probe input.
+- Interactive chat with default threads: 10.27 tok/s generation (prompt eval figure in chat mode not usable).
+- RAG estimate: a 2000-token prompt ≈ 22 s before the first token at 91 tok/s. Chunk count, tier and Vulkan
+  matter in CP4/CP5.
